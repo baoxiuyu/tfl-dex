@@ -32,6 +32,7 @@ class SimulationError(ValueError):
 class NetworkContext:
     root: Path
     nodes: Dict[int, str]
+    coords: Dict[int, Tuple[float, float]]
     layers: Dict[int, str]
     raw_edges: Tuple[loader.Edge, ...]
     base_collapsed: Dict[Tuple[int, int], int]
@@ -42,7 +43,9 @@ class NetworkContext:
 @lru_cache(maxsize=4)
 def _load(data_dir: str) -> NetworkContext:
     root = Path(loader.dataset_root(data_dir)).resolve()
-    nodes = loader.read_nodes(root / "london_transport_nodes.txt")
+    node_path = root / "london_transport_nodes.txt"
+    nodes = loader.read_nodes(node_path)
+    coords = loader.read_node_coords(node_path)
     layers = loader.read_layers(root / "london_transport_layers.txt")
     edges = tuple(loader.read_edges(root / "london_transport_multiplex.edges"))
     collapsed = loader.collapse_edges(edges)
@@ -52,14 +55,30 @@ def _load(data_dir: str) -> NetworkContext:
     base_stats = connectivity(nodes, loader.collapse_as_edges(collapsed))
     if base_stats.get("connected_pairs", 0) <= 0:
         raise SimulationError("基准网络的连通对为 0，无法计算相对损失。")
-    return NetworkContext(root, nodes, layers, edges, collapsed, base_stats, base_eff)
+    return NetworkContext(root, nodes, coords, layers, edges, collapsed, base_stats, base_eff)
 
 
 def station_options() -> list[dict]:
-    """All stations, sorted by label, for the browser selects."""
+    """All stations, sorted by label, with map coordinates and direct neighbours.
+
+    ``neighbors`` lists only stations joined by an aggregated direct link in
+    the 2013 snapshot, so the browser can restrict station B to valid choices.
+    """
     ctx = _load(str(DEFAULT_DATA_DIR))
+    neighbors: Dict[int, list[int]] = {nid: [] for nid in ctx.nodes}
+    for a, b in ctx.base_collapsed:
+        neighbors[a].append(b)
+        neighbors[b].append(a)
     return [
-        {"id": nid, "label": label}
+        {
+            "id": nid,
+            "label": label,
+            "lat": round(ctx.coords[nid][0], 6) if nid in ctx.coords else None,
+            "lon": round(ctx.coords[nid][1], 6) if nid in ctx.coords else None,
+            "neighbors": sorted(
+                neighbors[nid], key=lambda other: (ctx.nodes[other], other)
+            ),
+        }
         for nid, label in sorted(ctx.nodes.items(), key=lambda kv: (kv[1], kv[0]))
     ]
 

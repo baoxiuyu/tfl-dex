@@ -38,6 +38,24 @@ def test_removing_a_larger_aggregated_link_reduces_efficiency_more():
     assert other["disrupted"]["efficiency"] < small["baseline"]["efficiency"]
 
 
+def test_station_options_carry_coordinates_and_direct_neighbors():
+    options = simulator.station_options()
+    assert len(options) == 369
+    by_id = {o["id"]: o for o in options}
+    for o in options:
+        assert isinstance(o["lat"], float) and isinstance(o["lon"], float)
+        assert o["id"] not in o["neighbors"]
+        for n in o["neighbors"]:
+            assert o["id"] in by_id[n]["neighbors"]
+    assert by_id[348]["neighbors"] == [59, 10]
+    assert by_id[10]["neighbors"] == [9, 36, 251, 348]
+    # The browser may only offer B candidates from this list, so every listed
+    # pair must be accepted by the simulation API.
+    for n in by_id[348]["neighbors"]:
+        result = simulator.simulate_link_closure(348, n)
+        assert result["input"]["pair"] == sorted([348, n])
+
+
 @pytest.mark.parametrize("a,b", [(1, 2), (348, 348), (99999, 10), ("x", 10), (None, 10)])
 def test_invalid_inputs_raise_simulation_error(a, b):
     with pytest.raises(simulator.SimulationError):
@@ -64,6 +82,8 @@ def test_http_api_round_trip():
             assert res.status == 200
             assert "STEPNEY" not in page  # station labels come from data, lowercase in JSON
             assert "stepneygreen" in page
+            assert 'id="network-map"' in page and 'id="map-tip"' in page
+            assert '"neighbors"' in page and '"lat"' in page and '"lon"' in page
         req = urllib.request.Request(
             base + "/api/simulate",
             data=json.dumps({"a": 348, "b": 10}).encode("utf-8"),

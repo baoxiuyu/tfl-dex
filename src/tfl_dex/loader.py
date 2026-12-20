@@ -61,6 +61,21 @@ def read_nodes(path):
     return nodes
 
 
+def read_node_coords(path):
+    """nodeID -> (latitude, longitude) from the published station table."""
+    coords = {}
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        next(fh, None)  # header
+        for line in fh:
+            p = line.split()
+            if len(p) >= 4:
+                try:
+                    coords[int(p[0])] = (float(p[2]), float(p[3]))
+                except ValueError:
+                    continue
+    return coords
+
+
 def read_layers(path):
     """layerID -> layer label."""
     layers = {}
